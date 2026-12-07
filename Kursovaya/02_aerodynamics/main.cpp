@@ -9,20 +9,21 @@ private:
     double CyAlpha;
     double CyMax;
     double alphaCrit;
-    double Cx0;
+    double CxMin;
+    double CyCxMin;
     double A;
 
 public:
     Aerodynamics(double S)
-        : S(S), Cy0(0.47), CyAlpha(0.0735), CyMax(1.5), alphaCrit(14.0),
-          Cx0(0.0275), A(0.0277) {}
+        : S(S), Cy0(0.28), CyAlpha(0.11), CyMax(1.6), alphaCrit(14.0),
+          CxMin(0.025), CyCxMin(0.2), A(0.06) {}
 
     double getCyFromLift(double Y, double rho, double V) {
         return Y / (0.5 * rho * V * V * S);
     }
 
     double getCx(double Cy) {
-        return Cx0 + A * Cy * Cy;
+        return CxMin + A * (Cy - CyCxMin) * (Cy - CyCxMin);
     }
 
     double getLift(double Cy, double rho, double V) {
