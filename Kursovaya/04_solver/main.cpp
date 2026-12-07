@@ -40,11 +40,13 @@ public:
     }
 };
 
-// Аэродинамика МС-21, крейсерская конфигурация (закрылки убраны).
-// Cy(alpha) - линейная аппроксимация по Рис.3 методички.
-// Cx(Cy) = Cx0 + A*Cy^2 - парабола поляры (Рис.4), коэффициент A подобран так,
-// чтобы максимальное качество Kmax = Cy/Cx совпадало с данным в методичке
-// значением Kmax = 18.1 (Рис.5).
+// Аэродинамика МС-21, крейсерская конфигурация (закрылки убраны, предкрылки 5 град).
+// Cy(alpha) = 0.28 + 0.11*alpha - линейный участок кривой "крейсерская конфигурация"
+// на Рис.3 методички (оцифровка: Cy=0.50 при 2 град, Cy=1.16 при 8 град);
+// максимум Cy ~ 1.6 при alpha_кр = 14 град.
+// Cx(Cy) = CxMin + A*(Cy - CyCxMin)^2 - смещенная парабола поляры (Рис.4, M=0.4):
+// CxMin = 0.025 (минимум Cx по тексту методички) при Cy ~ 0.2, A = 0.06.
+// При Cy = 0 дает Cx = 0.0274 (по методичке 0.0275), Kmax ~ 17.5 (Рис.5: ~18).
 class Aerodynamics {
 private:
     double S;         // площадь крыла, м^2
@@ -52,13 +54,14 @@ private:
     double CyAlpha;    // производная Cy по alpha, 1/град
     double CyMax;      // допустимый максимум Cy (срыв потока)
     double alphaCrit;  // критический угол атаки, град (крейсерская конфигурация)
-    double Cx0;        // коэффициент сопротивления при Cy = 0
+    double CxMin;      // минимальный коэффициент сопротивления (Рис.4: 0.025)
+    double CyCxMin;    // Cy, при котором Cx минимален (вершина поляры)
     double A;          // коэффициент индуктивного сопротивления
 
 public:
     Aerodynamics(double S)
-        : S(S), Cy0(0.47), CyAlpha(0.0735), CyMax(1.5), alphaCrit(14.0),
-          Cx0(0.0275), A(0.0277) {}
+        : S(S), Cy0(0.28), CyAlpha(0.11), CyMax(1.6), alphaCrit(14.0),
+          CxMin(0.025), CyCxMin(0.2), A(0.06) {}
 
     // Cy, необходимый для создания подъемной силы Y при скорости V на плотности rho
     double getCyFromLift(double Y, double rho, double V) {
@@ -66,7 +69,7 @@ public:
     }
 
     double getCx(double Cy) {
-        return Cx0 + A * Cy * Cy;
+        return CxMin + A * (Cy - CyCxMin) * (Cy - CyCxMin);
     }
 
     double getDrag(double Cy, double rho, double V) {
@@ -124,29 +127,36 @@ public:
 // на переход из одного узла сетки в соседний.
 struct Segment {
     bool feasible;
+    int type;         // 0 - разгон, 1 - подъем, 2 - подъем-разгон
     double dt;
     double dfuel;
     double sinTheta;  // синус угла наклона траектории на участке (для разгона = 0)
     double alpha;     // угол атаки в средней точке участка, град
+    double mach;      // число Маха в средней точке участка
 };
 
 const double G = 9.80665;
-const double MASS = 70000.0;  // взлетная масса МС-21, кг (принята постоянной в пределах маневра)
+const double MASS0 = 70000.0;  // взлетная масса МС-21, кг
+// При расчете весов для метода ДП масса принимается постоянной (MASS0): состояние
+// узла сетки задается только парой (V,H). На прямом проходе по найденной
+// траектории участки пересчитываются с текущей массой m = MASS0 - Gт
+// (уравнение dm/dt = -P*Cp/3600).
 
 // Расчет элементарной траектории между узлами (V1,H1) и (V2,H2).
 // Параметры (rho, M, P, X) берутся в средней точке участка - по методичке
 // шаг сетки выбирается так, чтобы внутри элементарной подобласти эти величины
 // менялись незначительно.
-// Подъемная сила принята равной весу (Y = m*g, cos(Theta) ~= 1) - упрощение,
-// обычное для малых углов наклона траектории.
+// Подъемная сила Y = m*g*cos(Theta) (из второго уравнения при dTheta/dt = 0,
+// alpha + phi_p мало); Theta уточняется итерациями.
 //
 // type 0 "разгон"       (H = const, Theta = 0):      m*dV/dt = P - X
 // type 1 "подъем"       (V = const, dV/dt = 0):       sin(Theta) = (P-X)/(m*g)
 // type 2 "подъем-разгон" (Theta = const, dH/dV = K):   sin(Theta) = K*(P-X)/(m*(V+K*g))
 Segment computeSegment(int type, double V1, double H1, double V2, double H2,
-                        Atmosphere &atm, Aerodynamics &aero, Engine &engine) {
+                        double MASS, Atmosphere &atm, Aerodynamics &aero, Engine &engine) {
     Segment seg;
     seg.feasible = false;
+    seg.type = type;
 
     double Vm = (V1 + V2) / 2.0;
     double Hm = (H1 + H2) / 2.0;
@@ -155,34 +165,43 @@ Segment computeSegment(int type, double V1, double H1, double V2, double H2,
     double M = Vm / a;
     double P = engine.getThrust(Hm, M);
 
-    double Cy = aero.getCyFromLift(MASS * G, rho, Vm);
-    if (aero.isStalling(Cy)) return seg;
-    double X = aero.getDrag(Cy, rho, Vm);
+    // Угол наклона траектории на участке находится итерационно: сначала при
+    // Y = m*g (cos(Theta) = 1), затем подъемная сила уточняется как Y = m*g*cos(Theta)
+    // и угол пересчитывается. Для "разгона" Theta = 0, уточнение не требуется.
+    double sinTheta = 0.0;
+    double Cy = 0.0, X = 0.0;
+    for (int iter = 0; iter < (type == 0 ? 1 : 3); iter++) {
+        double cosTheta = sqrt(1.0 - sinTheta * sinTheta);
+        Cy = aero.getCyFromLift(MASS * G * cosTheta, rho, Vm);
+        if (aero.isStalling(Cy)) return seg;
+        X = aero.getDrag(Cy, rho, Vm);
+        if (type == 1) {
+            sinTheta = (P - X) / (MASS * G);
+        } else if (type == 2) {
+            double K = (H2 - H1) / (V2 - V1);
+            sinTheta = K * (P - X) / (MASS * (Vm + K * G));
+        }
+        if (sinTheta < 0.0 || sinTheta >= 1.0) return seg;
+    }
 
     if (type == 0) {
         double excess = P - X;
         if (excess <= 0) return seg;
         seg.dt = MASS * (V2 - V1) / excess;
-        seg.sinTheta = 0.0;
     } else if (type == 1) {
-        double excess = P - X;
-        if (excess <= 0) return seg;
-        double sinTheta = excess / (MASS * G);
-        if (sinTheta >= 1.0) return seg;
+        if (sinTheta <= 0) return seg;
         seg.dt = (H2 - H1) / (Vm * sinTheta);
-        seg.sinTheta = sinTheta;
     } else {
-        double K = (H2 - H1) / (V2 - V1);
-        double sinTheta = K * (P - X) / (MASS * (Vm + K * G));
-        if (sinTheta <= 0 || sinTheta >= 1.0) return seg;
+        if (sinTheta <= 0) return seg;
         double excess = P - X - MASS * G * sinTheta;
         if (excess <= 0) return seg;
         seg.dt = MASS * (V2 - V1) / excess;
-        seg.sinTheta = sinTheta;
     }
+    seg.sinTheta = sinTheta;
 
     seg.dfuel = engine.getFuelFlow(Hm, M) * seg.dt;
     seg.alpha = aero.getAngleOfAttack(Cy);
+    seg.mach = M;
     seg.feasible = true;
     return seg;
 }
@@ -192,7 +211,8 @@ Segment computeSegment(int type, double V1, double H1, double V2, double H2,
 // найденного оптимального пути от S0 к Sk.
 void solveAndPrint(bool useFuelCriterion, const vector<double> &V, const vector<double> &H,
                     vector<vector<Segment>> &segA, vector<vector<Segment>> &segB,
-                    vector<vector<Segment>> &segC, const string &csvFile) {
+                    vector<vector<Segment>> &segC, const string &csvFile,
+                    Atmosphere &atm, Aerodynamics &aero, Engine &engine) {
     int n = (int)V.size() - 1;
     double INF = numeric_limits<double>::infinity();
 
@@ -236,43 +256,54 @@ void solveAndPrint(bool useFuelCriterion, const vector<double> &V, const vector<
         return;
     }
 
-    cout << setw(10) << "V, км/ч" << setw(10) << "H, м" << setw(14) << "режим"
-         << setw(12) << "t, с" << setw(14) << "топливо, кг" << endl;
+    cout << setw(9) << "V, км/ч" << setw(8) << "H, м" << setw(15) << "режим"
+         << setw(9) << "alpha" << setw(8) << "Theta" << setw(10) << "t, с"
+         << setw(13) << "топливо, кг" << setw(11) << "m, кг" << endl;
 
     int i = 0, j = 0;
-    double totalT = 0, totalFuel = 0, totalL = 0;
+    double totalT = 0, totalFuel = 0, totalL = 0, mass = MASS0;
     string names[3] = {"разгон", "подъем", "подъем-разгон"};
 
     ofstream csv(csvFile);
-    csv << "V_kmh,H_m,L_m,alpha_deg,t_s,fuel_kg\n";
-    csv << V[i] * 3.6 << "," << H[j] << "," << totalL << ",0," << totalT << "," << totalFuel << "\n";
+    csv << "V_kmh,H_m,L_m,mode,alpha_deg,theta_deg,mach,t_s,fuel_kg,mass_kg\n";
 
-    cout << setw(10) << V[i] * 3.6 << setw(10) << H[j] << setw(14) << "старт"
-         << setw(12) << totalT << setw(14) << totalFuel << endl;
+    // первая строка - начальная точка; угол атаки берется из первого участка
+    Segment first = (dir[0][0] == 0 ? segA[0][0] : (dir[0][0] == 1 ? segB[0][0] : segC[0][0]));
+    csv << V[0] * 3.6 << "," << H[0] << ",0,-1," << first.alpha << ",0,"
+        << first.mach << ",0,0," << mass << "\n";
 
     while (i < n || j < n) {
         int type = dir[i][j];
-        Segment seg = (type == 0 ? segA[i][j] : (type == 1 ? segB[i][j] : segC[i][j]));
+        if (type < 0) { cout << "Ошибка трассировки в узле (" << i << "," << j << ")" << endl; return; }
 
-        double Vm = (V[i] + (type == 1 ? V[i] : V[i + 1])) / 2.0;
+        int i2 = i + (type == 1 ? 0 : 1);
+        int j2 = j + (type == 0 ? 0 : 1);
+        // пересчет участка с текущей массой ЛА
+        Segment seg = computeSegment(type, V[i], H[j], V[i2], H[j2], mass, atm, aero, engine);
+        if (!seg.feasible) { cout << "Участок недопустим при текущей массе" << endl; return; }
+
+        double Vm = (V[i] + V[i2]) / 2.0;
         double cosTheta = sqrt(1.0 - seg.sinTheta * seg.sinTheta);
+        double thetaDeg = asin(seg.sinTheta) * 180.0 / M_PI;
         totalL += Vm * cosTheta * seg.dt;
         totalT += seg.dt;
         totalFuel += seg.dfuel;
+        mass -= seg.dfuel;
+        i = i2; j = j2;
 
-        if (type == 0) i++;
-        else if (type == 1) j++;
-        else { i++; j++; }
+        cout << setw(9) << V[i] * 3.6 << setw(8) << H[j] << setw(15) << names[type]
+             << setw(9) << seg.alpha << setw(8) << thetaDeg << setw(10) << totalT
+             << setw(13) << totalFuel << setw(11) << mass << endl;
 
-        cout << setw(10) << V[i] * 3.6 << setw(10) << H[j] << setw(14) << names[type]
-             << setw(12) << totalT << setw(14) << totalFuel << endl;
-
-        csv << V[i] * 3.6 << "," << H[j] << "," << totalL << "," << seg.alpha << ","
-            << totalT << "," << totalFuel << "\n";
+        csv << V[i] * 3.6 << "," << H[j] << "," << totalL << "," << type << "," << seg.alpha << ","
+            << thetaDeg << "," << seg.mach << "," << totalT << "," << totalFuel << "," << mass << "\n";
     }
 
-    cout << "\nИтого: время маневра t = " << totalT << " с (" << totalT / 60.0 << " мин), "
-         << "расход топлива = " << totalFuel << " кг, дальность L = " << totalL / 1000.0 << " км" << endl;
+    cout << "\nОценка по методу ДП (m = const): " << J[0][0]
+         << (useFuelCriterion ? " кг" : " с") << endl;
+    cout << "Итого (с учетом убывания массы): время маневра t = " << totalT << " с ("
+         << totalT / 60.0 << " мин), расход топлива = " << totalFuel << " кг, дальность L = "
+         << totalL / 1000.0 << " км, конечная масса = " << mass << " кг" << endl;
 }
 
 int main() {
@@ -299,14 +330,14 @@ int main() {
 
     for (int i = 0; i <= n; i++) {
         for (int j = 0; j <= n; j++) {
-            if (i < n) segA[i][j] = computeSegment(0, V[i], H[j], V[i + 1], H[j], atm, aero, engine);
-            if (j < n) segB[i][j] = computeSegment(1, V[i], H[j], V[i], H[j + 1], atm, aero, engine);
-            if (i < n && j < n) segC[i][j] = computeSegment(2, V[i], H[j], V[i + 1], H[j + 1], atm, aero, engine);
+            if (i < n) segA[i][j] = computeSegment(0, V[i], H[j], V[i + 1], H[j], MASS0, atm, aero, engine);
+            if (j < n) segB[i][j] = computeSegment(1, V[i], H[j], V[i], H[j + 1], MASS0, atm, aero, engine);
+            if (i < n && j < n) segC[i][j] = computeSegment(2, V[i], H[j], V[i + 1], H[j + 1], MASS0, atm, aero, engine);
         }
     }
 
-    solveAndPrint(true, V, H, segA, segB, segC, "trajectory_fuel.csv");
-    solveAndPrint(false, V, H, segA, segB, segC, "trajectory_time.csv");
+    solveAndPrint(true, V, H, segA, segB, segC, "trajectory_fuel.csv", atm, aero, engine);
+    solveAndPrint(false, V, H, segA, segB, segC, "trajectory_time.csv", atm, aero, engine);
 
     return 0;
 }
