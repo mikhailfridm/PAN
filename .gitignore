@@ -8,3 +8,21 @@ Seminar2/*/*.out
 .DS_Store
 .vscode/
 .idea/
+
+# Seminar6: бинарники и файлы, которые создают программы при запуске
+Seminar6/*/prog
+Seminar6/*/main
+Seminar6/*/*.exe
+Seminar6/*/*.bin
+Seminar6/task1_trajectory_logger/trajectory.csv
+Seminar6/task2_target_manager/targets_out.txt
+Seminar6/task5_data_validator/validation_report.txt
+Seminar6/task6_telemetry_filter/telemetry_filtered.csv
+Seminar6/task7_waypoint_sorter/waypoints_sorted.csv
+Seminar6/task8_fuel_analyzer/fuel_report.txt
+
+# Kursovaya: бинарник решателя
+Kursovaya/04_solver/solver
+Kursovaya/04_solver/*.exe
+
+Seminar6/task10_trajectory_output/results/
