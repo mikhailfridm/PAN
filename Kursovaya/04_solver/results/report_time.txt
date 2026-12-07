@@ -1,0 +1,7 @@
+Criterion: минимум времени
+Total flight time: 352.8 s (5.88 min)
+Total fuel consumed: 722.6 kg
+Distance: 47.9 km
+Average velocity: 135.7 m/s (488.5 km/h)
+Final mass: 69277.4 kg
+Points: 41
