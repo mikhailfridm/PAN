@@ -10,6 +10,7 @@ def load(path):
     return rows
 
 data = load("trajectory_fuel.csv")
+data_t = load("trajectory_time.csv")
 
 V = [r["V_kmh"] for r in data]
 H = [r["H_m"] for r in data]
@@ -29,8 +30,13 @@ plt.rcParams.update({
 })
 
 fig, ax = plt.subplots(figsize=(7, 5))
-ax.plot(V, H, color=LINE_COLOR, linewidth=2)
+ax.plot(V, H, color=LINE_COLOR, linewidth=2, label="критерий: минимум топлива")
 ax.scatter(V, H, color=MARK_COLOR, s=14, zorder=3)
+ax.plot([r["V_kmh"] for r in data_t], [r["H_m"] for r in data_t], color=MARK_COLOR,
+        linewidth=1, linestyle="--", label="критерий: минимум времени")
+ax.annotate("S0", (V[0], H[0]), textcoords="offset points", xytext=(6, 6))
+ax.annotate("Sк", (V[-1], H[-1]), textcoords="offset points", xytext=(-18, -4))
+ax.legend(loc="upper left")
 ax.set_xlabel("Скорость V, км/ч")
 ax.set_ylabel("Высота H, м")
 ax.set_title("Оптимальная программная траектория МС-21 (вариант 5)")
