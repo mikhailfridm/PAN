@@ -11,12 +11,12 @@ EDGE_COLOR = "#2f5f8a"
 TEXT_COLOR = "#16202b"
 
 steps = [
-    "Ввод исходных данных:\nвариант, ТТХ МС-21, атмосфера\nГОСТ 4401-81, аэродинамика, тяга ПД-14",
+    "Загрузка исходных данных:\nAircraft::loadFromFile(aircraft_params.txt)\nEnvironment::loadAtmosphereTable(atmosphere.csv)",
     "Построение сетки (V,H):\nV0..Vk, H0..Hk, n шагов",
     "Расчет весовых функций Δt, ΔGт\nдля 3 типов элементарных траекторий\nво всех узлах сетки",
     "Обратный проход от Sk к S0:\nJ(i,j) = min[ΔJ + J(сосед)]\n(принцип оптимальности Беллмана)",
     "Прямая трассировка пути от S0 к Sk\nс пересчетом участков\nпо текущей массе m = m0 - Gт",
-    "Вывод: траектория H(V), графики\nα(L), H(L), Gт(L), итоговые t и Gт",
+    "Сохранение в results/: saveToCSV,\ngeneratePlotScript (gnuplot), saveReport,\nsaveOptimizationInfo (матрицы J и направлений)",
 ]
 
 y_positions = [22, 18.4, 14.8, 11.2, 7.6, 4]

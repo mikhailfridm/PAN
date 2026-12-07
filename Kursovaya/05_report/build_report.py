@@ -112,16 +112,15 @@ para("Для промежуточных высот P(H,M) вычисляется
      "(суммарно 26 т), снижение тяги у земли от M=0 до M=0.4 примерно в 1.45 раза.")
 
 h2("1.4. Параметры стандартной атмосферы")
-para("Использована аппроксимация барометрической формулой для тропосферы "
-     "(ГОСТ 4401-81, высоты 0...6000 м соответствуют одному слою с постоянным "
-     "температурным градиентом):")
-mono("    T(H) = T0 - L·H")
-mono("    p(H) = p0 · (T(H)/T0)^(g0/(L·R))")
-mono("    ρ(H) = p(H) / (R · T(H))")
-mono("    a(H) = sqrt(k · R · T(H))")
-para("где T0=288.15К, p0=101325Па, g0=9.80665м/с², L=0.0065К/м, "
-     "R=287.05287Дж/(кг·К), k=1.4. Сравнение с табличными данными ГОСТ 4401-81 "
-     "показало расхождение не более 0.1%.")
+para("Параметры атмосферы берутся из таблицы ГОСТ 4401-81, приведенной в "
+     "методических указаниях (высоты 0…11000 м). Таблица хранится в файле "
+     "atmosphere.csv (столбцы altitude, temperature, pressure, density) и "
+     "загружается программой при запуске. Между узлами таблицы значения "
+     "интерполируются линейно; скорость звука вычисляется по температуре:")
+mono("    a(H) = sqrt(k · R · T(H)),   k = 1.4,  R = 287.05287 Дж/(кг·К)")
+para("В таблице методички для высоты 4000 м плотность напечатана как 8.19347+1; "
+     "по уравнению состояния ρ = p/(R·T) правильное значение 0.819347 кг/м³, "
+     "оно и использовано.")
 
 doc.add_page_break()
 
@@ -209,7 +208,7 @@ h1("4. Аппроксимированные выражения характер�
    "или графически")
 para("Сводка всех аппроксимаций, использованных при расчете (подробный вывод "
      "коэффициентов приведен в разделе 1):")
-para("— стандартная атмосфера ГОСТ 4401-81 — барометрическая формула (п. 1.4);")
+para("— стандартная атмосфера ГОСТ 4401-81 — линейная интерполяция по таблице (п. 1.4);")
 para("— Cy(α) = 0.28 + 0.11·α, Cy_max = 1.6, αкр = 14° — по Рис.3 (п. 1.2);")
 para("— Cx(Cy) = 0.025 + 0.06·(Cy − 0.2)² — смещенная парабола по Рис.4 (п. 1.2);")
 para("— P(H,M) — кусочно-линейная интерполяция по трем опорным высотным кривым "
@@ -238,6 +237,23 @@ para("Траектория рассчитывается методом дина�
      "достигает S0, минимальный путь восстанавливается прямой трассировкой "
      "от S0 к Sk с использованием сохраненных на каждом узле направлений "
      "оптимального перехода.")
+para("Программа построена по структуре, предложенной на семинаре 6:")
+for line in [
+    "Environment — стандартная атмосфера: loadAtmosphereTable() загружает таблицу "
+    "ГОСТ 4401-81 из atmosphere.csv, getDensity(), getAtmosphericPressure(), "
+    "getSoundSpeed() интерполируют ее по высоте;",
+    "Aircraft — самолет: loadFromFile() читает массу, площадь крыла, аэродинамические "
+    "коэффициенты, тяговые характеристики и Cp из aircraft_params.txt (ключ=значение); "
+    "computeForces() вычисляет P, X, Y, Cy и α; consumeFuel() и updateState() "
+    "изменяют массу и состояние ЛА при прохождении участка;",
+    "TrajectoryPoint, Trajectory — точки траектории; saveToCSV(), generatePlotScript() "
+    "(скрипт gnuplot) и saveReport() сохраняют результаты в папку results/;",
+    "DynamicProgrammingSolver — метод ДП: computeOptimalTrajectory() строит сетку, "
+    "матрицы весов A («разгон»), B («подъем»), C («подъем-разгон») и выполняет "
+    "обратный проход; traceBack() восстанавливает траекторию; saveOptimizationInfo() "
+    "сохраняет матрицу минимальных стоимостей J и матрицу направлений.",
+]:
+    para("— " + line)
 try:
     doc.add_picture("plot_blockscheme.png", width=Cm(10))
 except Exception as e:
@@ -247,20 +263,26 @@ doc.add_page_break()
 
 # --- 6. Листинг программы ---
 h1("6. Текст программы на языке C++")
-para("Программа реализует классы Atmosphere, Aerodynamics, Engine "
-     "(аппроксимации характеристик) и решатель методом динамического "
-     "программирования. Полный текст программы с комментариями:")
+para("Полный текст программы с комментариями (файл 04_solver/main.cpp). "
+     "Исходные данные программа читает из файлов aircraft_params.txt и "
+     "atmosphere.csv, результаты записывает в папку results/.")
 
 with open("../04_solver/main.cpp", encoding="utf-8") as f:
     code = f.read()
 
-for line in code.split("\n"):
+def listing(code):
+  for line in code.split("\n"):
     p = doc.add_paragraph()
     r = p.add_run(line if line.strip() else " ")
     r.font.name = "Consolas"
     r.font.size = Pt(8)
     p.paragraph_format.space_after = Pt(0)
     p.paragraph_format.space_before = Pt(0)
+
+listing(code)
+h2("Файл исходных данных aircraft_params.txt")
+with open("../04_solver/aircraft_params.txt", encoding="utf-8") as f:
+    listing(f.read())
 
 doc.add_page_break()
 
@@ -270,10 +292,11 @@ para("Критерии минимума расхода топлива и мин�
      "дали совпадающую оптимальную траекторию (см. раздел 8). Таблица расчета "
      "приведена для этой траектории.")
 
-with open("trajectory_fuel.csv", encoding="utf-8") as f:
-    reader = list(csv.reader(f))
-
-# колонки CSV: V_kmh,H_m,L_m,mode,alpha_deg,theta_deg,mach,t_s,fuel_kg,mass_kg
+with open("../04_solver/results/trajectory_fuel.csv", encoding="utf-8") as f:
+    rows = list(csv.DictReader(f))
+# порядок столбцов таблицы отчета
+reader = [None] + [[float(r[k]) for k in ("velocity_kmh", "altitude", "distance", "mode", "alpha",
+                                          "theta", "mach", "time", "fuel", "mass")] for r in rows]
 modes = {-1: "старт", 0: "разгон", 1: "подъем", 2: "подъем-разгон"}
 headers = ["V, км/ч", "H, м", "L, км", "Участок", "α, град", "Θ, град", "M",
            "t, с", "Gт, кг", "m, кг"]
@@ -284,7 +307,7 @@ for i, htext in enumerate(headers):
     table.rows[0].cells[i].text = htext
 for row in reader[1:]:
     cells = table.add_row().cells
-    vals = [float(v) for v in row]
+    vals = row
     for i, val in enumerate(vals):
         if i == 2:
             cells[i].text = f"{val / 1000:.2f}"
@@ -317,7 +340,7 @@ doc.add_page_break()
 
 # --- 8. Итоговые результаты ---
 h1("8. Итоговые результаты расчета")
-last = [float(v) for v in reader[-1]]
+last = reader[-1]
 para(f"Время выполнения маневра: t = {last[7]:.1f} с ({last[7] / 60:.2f} мин).")
 para(f"Расход топлива: Gт = {last[8]:.1f} кг.")
 para(f"Дальность по маршруту: L = {last[2] / 1000:.1f} км.")

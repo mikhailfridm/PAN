@@ -9,14 +9,15 @@ def load(path):
             rows.append({k: float(v) for k, v in r.items()})
     return rows
 
-data = load("trajectory_fuel.csv")
-data_t = load("trajectory_time.csv")
+RESULTS = "../04_solver/results/"
+data = load(RESULTS + "trajectory_fuel.csv")
+data_t = load(RESULTS + "trajectory_time.csv")
 
-V = [r["V_kmh"] for r in data]
-H = [r["H_m"] for r in data]
-L = [r["L_m"] / 1000.0 for r in data]
-alpha = [r["alpha_deg"] for r in data]
-fuel = [r["fuel_kg"] for r in data]
+V = [r["velocity_kmh"] for r in data]
+H = [r["altitude"] for r in data]
+L = [r["distance"] / 1000.0 for r in data]
+alpha = [r["alpha"] for r in data]
+fuel = [r["fuel"] for r in data]
 
 LINE_COLOR = "#2f5f8a"
 MARK_COLOR = "#c9622a"
@@ -32,7 +33,7 @@ plt.rcParams.update({
 fig, ax = plt.subplots(figsize=(7, 5))
 ax.plot(V, H, color=LINE_COLOR, linewidth=2, label="критерий: минимум топлива")
 ax.scatter(V, H, color=MARK_COLOR, s=14, zorder=3)
-ax.plot([r["V_kmh"] for r in data_t], [r["H_m"] for r in data_t], color=MARK_COLOR,
+ax.plot([r["velocity_kmh"] for r in data_t], [r["altitude"] for r in data_t], color=MARK_COLOR,
         linewidth=1, linestyle="--", label="критерий: минимум времени")
 ax.annotate("S0", (V[0], H[0]), textcoords="offset points", xytext=(6, 6))
 ax.annotate("Sк", (V[-1], H[-1]), textcoords="offset points", xytext=(-18, -4))
